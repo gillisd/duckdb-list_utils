@@ -1,0 +1,191 @@
+# name: test/sql/list_chunk.test
+# description: list_chunk scalar function
+# group: [sql]
+
+require list_utils
+
+query I
+SELECT list_chunk([1, 2, 3, 4, 5], 2)
+----
+[[1, 2], [3, 4], [5]]
+
+query I
+SELECT list_chunk([1, 2, 3, 4], 2)
+----
+[[1, 2], [3, 4]]
+
+# a chunk size past the end of the list, up to the largest BIGINT, gives one chunk
+query I
+SELECT list_chunk([1, 2, 3], 9223372036854775807)
+----
+[[1, 2, 3]]
+
+query I
+SELECT list_chunk([NULL, 1, NULL], 2)
+----
+[[NULL, 1], [NULL]]
+
+query II
+SELECT list_chunk([]::INTEGER[], 2), list_chunk([], 2)
+----
+[]	[]
+
+# NULL in, NULL out
+query III
+SELECT list_chunk(NULL, 2), list_chunk([1], NULL), list_chunk([]::INTEGER[], NULL)
+----
+NULL	NULL	NULL
+
+# arrays that are NULL, or whose rows are reached through a dictionary vector
+query I
+SELECT list_chunk(a, 2) FROM (VALUES (1, [1, 2, 3]::INTEGER[3]), (2, NULL), (3, [4, 5, 6])) t(i, a) ORDER BY i
+----
+[[1, 2], [3]]
+NULL
+[[4, 5], [6]]
+
+query I
+SELECT count(*)
+FROM (SELECT i, [i, i + 1, i + 2]::BIGINT[3] AS a FROM range(30000) t(i)) c JOIN range(1000) k(j) ON c.i = j * 30
+WHERE list_chunk(a, 2) = [[i, i + 1], [i + 2]]
+----
+1000
+
+# a column of untyped NULLs
+query I
+WITH t AS MATERIALIZED (SELECT NULL AS n FROM range(3)) SELECT list_chunk(n, 2) FROM t
+----
+NULL
+NULL
+NULL
+
+query II
+SELECT typeof(list_chunk([1], 1)), typeof(list_chunk(['a'], 1))
+----
+INTEGER[][]	VARCHAR[][]
+
+# an ARRAY is chunked as a list
+query II
+SELECT list_chunk([1, 2, 3]::INTEGER[3], 2), typeof(list_chunk([1, 2, 3]::INTEGER[3], 2))
+----
+[[1, 2], [3]]	INTEGER[][]
+
+query I
+SELECT list_chunk(['a', 'a string too long to inline', 'c'], 2)
+----
+[[a, a string too long to inline], [c]]
+
+query I
+SELECT list_chunk([[1], [2, 3], NULL], 2)
+----
+[[[1], [2, 3]], [NULL]]
+
+query I
+SELECT list_chunk([{'a': 1}, {'a': 2}], 1)[2][1].a
+----
+2
+
+statement error
+SELECT list_chunk([1], 0)
+----
+<REGEX>:.*Invalid Input Error: list_chunk: chunk size must be at least 1, got 0.*
+
+statement error
+SELECT list_chunk([1], -1)
+----
+<REGEX>:.*Invalid Input Error: list_chunk: chunk size must be at least 1, got -1.*
+
+statement error
+SELECT list_chunk([]::INTEGER[], 0)
+----
+<REGEX>:.*Invalid Input Error: list_chunk: chunk size must be at least 1, got 0.*
+
+query I
+SELECT TRY(list_chunk([1], 0))
+----
+NULL
+
+# the chunk size of a NULL list is not looked at
+query I
+SELECT list_chunk(l, s) FROM (VALUES (1, NULL::INTEGER[], 0), (2, [1], 1)) t(i, l, s) ORDER BY i
+----
+NULL
+[[1]]
+
+statement error
+SELECT list_chunk('abc', 2)
+----
+<REGEX>:.*Invalid Input Error: list_chunk: expected a list, got .*
+
+statement error
+SELECT list_chunk(MAP {'a': 1}, 2)
+----
+<REGEX>:.*Invalid Input Error: list_chunk: expected a list, got MAP.*
+
+statement error
+SELECT list_chunk([1]::VARIANT, 2)
+----
+<REGEX>:.*list_chunk: expected a list, got VARIANT.*
+
+# a chunk size per row
+query I
+SELECT list_chunk([1, 2, 3], i + 1) FROM range(3) t(i) ORDER BY i
+----
+[[1], [2], [3]]
+[[1, 2], [3]]
+[[1, 2, 3]]
+
+# range() produces sequence vectors
+query I
+SELECT count(*) FROM range(1, 5001) t(i) WHERE len(list_chunk([1, 2, 3], i)) = greatest(1, ceil(3 / i))
+----
+5000
+
+# more chunks than one vector holds
+query II
+SELECT len(c), c[10000] FROM (SELECT list_chunk(range(10000), 1) AS c)
+----
+10000	[9999]
+
+# a filter leaves lists whose elements are not next to each other
+query I
+SELECT count(*) FROM (SELECT i, [i, i + 1, i + 2] AS l FROM range(30000) t(i)) WHERE i % 7 = 0 AND list_chunk(l, 2) = [[i, i + 1], [i + 2]]
+----
+4286
+
+# the larger side of a hash join is its probe side, whose columns come out as dictionary vectors
+query I
+SELECT count(*)
+FROM (SELECT i, [i, i + 1, i + 2] AS l FROM range(30000) t(i)) c JOIN range(1000) k(j) ON c.i = j * 30
+WHERE list_chunk(l, 2) = [[i, i + 1], [i + 2]]
+----
+1000
+
+# the results share the input's elements: use them together, over many batches and threads
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE lists AS SELECT i, [i, i + 1, i + 2] AS l FROM range(1000000) t(i)
+
+query I
+SELECT count(*) FROM (SELECT i, l, list_chunk(l, 2) AS a, list_chunk(l, 1) AS b FROM lists)
+WHERE l = [i, i + 1, i + 2] AND a = [[i, i + 1], [i + 2]] AND b = [[i], [i + 1], [i + 2]]
+----
+1000000
+
+# argument types that are only known at EXECUTE
+statement ok
+PREPARE chunk AS SELECT list_chunk(?, ?)
+
+query I
+EXECUTE chunk([1, 2, 3], 2)
+----
+[[1, 2], [3]]
+
+# documented, as DuckDB's built-in functions are
+query I
+SELECT count(*) FROM duckdb_functions()
+WHERE function_name = 'list_chunk' AND description IS NOT NULL AND len(examples) > 0 AND len(categories) > 0
+----
+1
