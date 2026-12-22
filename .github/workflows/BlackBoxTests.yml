@@ -47,6 +47,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/install-tools.sh ${{ runner.os == 'macOS' && 'macos' || 'linux' }}
 
+      # Without it, bats would skip the comparison with Ruby
+      - name: Check that Ruby is there
+        run: ruby --version
+
       - name: Run bats
         run: bats --filter-tags '!slow' test/bats/
 
