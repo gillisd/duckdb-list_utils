@@ -40,7 +40,7 @@ void ResolveTypes(cxx::ScalarFunction::ResolveTypesInput &input) {
 //! Reads where each row's elements are in the child vector, for a LIST or an ARRAY vector
 class ListReader {
 public:
-	explicit ListReader(const cxx::Vector &vector) : view(vector.GetView()) {
+	explicit ListReader(const cxx::Vector &vector) : view(vector.GetView()), child(vector.GetChild(0)) {
 		const auto type = vector.GetLogicalType();
 		if (type.GetTypeId() == cxx::LogicalTypeId::ARRAY) {
 			array_size = type.GetArraySize();
@@ -60,8 +60,15 @@ public:
 		return view.Data<cxx::list_entry_t>()[index];
 	}
 
+	//! The elements that the entries are ranges of
+	auto GetChild() const -> const cxx::Vector & {
+		return child;
+	}
+
 private:
 	cxx::VectorView view;
+	//! Declared after view: taking the view can flatten the vector a dictionary selects from, which replaces its child
+	cxx::Vector child;
 	//! 0 for a LIST; an ARRAY has at least one element
 	cxx::idx_t array_size = 0;
 };
@@ -82,13 +89,12 @@ void Execute(cxx::ScalarFunction::ExecInput &input) {
 		return;
 	}
 
-	const auto list_vector = input.GetArg(0);
 	const auto chunk_sizes = input.GetArg(1);
 	if (chunk_sizes.GetVectorType() == cxx::VectorType::OTHER) {
-		// a sequence, such as range() produces, has no view
+		// a sequence, such as range() produces, has no view; a LIST or ARRAY vector always has one
 		chunk_sizes.Flatten();
 	}
-	const ListReader lists(list_vector);
+	const ListReader lists(input.GetArg(0));
 	const auto size_view = chunk_sizes.GetView();
 	const auto sizes = size_view.Data<int64_t>();
 
@@ -129,8 +135,7 @@ void Execute(cxx::ScalarFunction::ExecInput &input) {
 		}
 	}
 
-	// after ListReader took its view, which can flatten the vector a dictionary selects from
-	chunks.GetChild(0).Reference(list_vector.GetChild(0));
+	chunks.GetChild(0).Reference(lists.GetChild());
 }
 
 } // namespace
