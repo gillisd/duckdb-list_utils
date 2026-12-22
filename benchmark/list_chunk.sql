@@ -1,7 +1,7 @@
 -- Times the native list_chunk against the SQL macro, on one thread. Run it from the repository root:
 --   build/release/duckdb -no-agent < benchmark/list_chunk.sql
--- The queries read the last chunk, as DuckDB can tell the number of chunks without making them. The scan alone, which
--- both include, is timed first.
+-- The queries read the last chunk, so that they use the chunks and not only their number. The scan alone, which both
+-- include, is timed first.
 .read test/fixtures/macro.sql
 .mode list
 .headers off

@@ -45,13 +45,13 @@ Invalid Input Error: list_chunk: chunk size must be at least 1, got 0
 
 ### Performance
 
-The chunks share the elements of the input list, so none are copied. [`benchmark/list_chunk.sql`](benchmark/list_chunk.sql) compares it with [the same function as a SQL macro](test/fixtures/macro.sql). Median of three runs on one thread of an 8-core aarch64 Linux machine, including the time to scan the table:
+The chunks share the elements of the input list, so none are copied. [`benchmark/list_chunk.sql`](benchmark/list_chunk.sql) compares it with [the same function as a SQL macro](test/fixtures/macro.sql). Median of five runs with DuckDB v2.0.1 on one thread of an 8-core aarch64 Linux machine, including the time to scan the table:
 
 | Table | Chunk size | `list_chunk` | SQL macro |
 |-------|-----------:|-------------:|----------:|
-| 5M lists of 10 `BIGINT`s | 3 | 0.076 s | 0.754 s |
-| 100 lists of 10,000 `BIGINT`s | 100 | 0.001 s | 0.745 s |
-| 200k lists of 20 strings | 4 | 0.011 s | 0.138 s |
+| 5M lists of 10 `BIGINT`s | 3 | 0.074 s | 0.736 s |
+| 100 lists of 10,000 `BIGINT`s | 100 | 0.001 s | 0.358 s |
+| 200k lists of 20 strings | 4 | 0.010 s | 0.132 s |
 
 ## Building
 
@@ -90,7 +90,7 @@ $ duckdb -unsigned -c "LOAD 'build/release/extension/list_utils/list_utils.duckd
 
 ## Testing
 
-The black-box tests need [bats-core](https://github.com/bats-core/bats-core), and the official `duckdb` CLI of the same version on `PATH` (or named by `DUCKDB_RELEASE`), which `loadable.bats` loads your build into. `oracle.bats` also compares the results with Ruby's if `ruby` is installed.
+The black-box tests need [bats-core](https://github.com/bats-core/bats-core) 1.14.0 or later, and the official `duckdb` CLI of the same version on `PATH` (or named by `DUCKDB_RELEASE`), which `loadable.bats` loads your build into. `oracle.bats` also compares the results with Ruby's if `ruby` is installed. Leave out the filter to also test `make` in a plain clone, which downloads the submodules.
 
 ```shell
 bats --filter-tags '!slow' test/bats/                      # black-box tests (bats-core)
