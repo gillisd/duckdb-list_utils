@@ -24,6 +24,8 @@ CREATE OR REPLACE TEMP MACRO list_chunk(my_list, chunk_size) AS (
 );
 ```
 
-You can use this and ruby's enumerable as testing oracles. Testing should follow same structure as duckdb-gzip in references/.
+You are to implement this as a native duckdb extension, so that it's lighting fast. Reference the duckdb source extensively to look at how other list functions are implemented for guidance.
+
+You can use the slow sql function and ruby's enumerable as testing oracles. Testing should follow same structure as duckdb-gzip in references/.
 
 
